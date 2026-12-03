@@ -4,13 +4,19 @@ const PROFILE_QUERY =
 const ACCOUNTS_QUERY =
   "SELECT id, username, display_name, department, role FROM users ORDER BY id";
 
-/** GET /api/profile/:id */
+  /** GET /api/profile/:id */
 export function profileJson(req, res) {
   const db = req.app.locals.db;
-  const person = db.prepare(PROFILE_QUERY).get(req.params.id);
+
+  // A profile can only be opened when its ID matches
+  const requestedId = Number(req.params.id);
+  const person = db.prepare(PROFILE_QUERY).get(requestedId);
 
   if (!person) {
     return res.status(404).json({ error: "There is no colleague with that id." });
+  }
+  if (requestedId !== req.currentUser.id) {
+    return res.status(403).json({ error: "You can view only your own profile." });
   }
 
   res.json({

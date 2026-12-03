@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import request from "supertest";
 
-import { freshApp, signIn, ALICE } from "../helpers/app.js";
+import { freshApp, signIn, ALICE, MORGAN } from "../helpers/app.js";
 
 // The profile page fetches the signed-in colleague's details from this endpoint.
 // It is ordinary application plumbing and is part of Atrium from the start.
@@ -60,4 +60,48 @@ test("the profile endpoint reports a missing colleague as missing", async () => 
   const res = await agent.get("/api/profile/4242");
   assert.equal(res.status, 404);
   assert.match(res.headers["content-type"], /application\/json/);
+});
+
+test("the profile endpoint denies a signed-in colleague's other record", async () => {
+  const { app } = freshApp();
+  const agent = await signIn(app, ALICE.username, ALICE.password);
+
+  const res = await agent.get("/api/profile/18");
+  assert.equal(res.status, 403);
+  assert.match(res.body.error, /own profile/i);
+});
+
+test("the administration API denies staff and allows administrators", async () => {
+  const { app } = freshApp();
+  const alice = await signIn(app, ALICE.username, ALICE.password);
+  const denied = await alice.get("/api/admin/users");
+  assert.equal(denied.status, 403);
+  assert.match(denied.body.error, /administrators/i);
+
+  const morgan = await signIn(app, MORGAN.username, MORGAN.password);
+  const allowed = await morgan.get("/api/admin/users");
+  assert.equal(allowed.status, 200);
+  assert.ok(Array.isArray(allowed.body));
+});
+
+test("profile form updates the signed-in user instead of a submitted user ID", async () => {
+  const { app } = freshApp();
+  const alice = await signIn(app, ALICE.username, ALICE.password);
+
+  const posted = await alice
+    .post("/profile")
+    .type("form")
+    .send({
+      userId: "18",
+      email: "alice.controlled@example.test",
+      department: "Operations",
+      bio: "Controlled profile check"
+    });
+  assert.equal(posted.status, 302);
+  assert.equal(posted.headers.location, "/profile?saved=1");
+
+  const page = await alice.get("/profile");
+  assert.equal(page.status, 200);
+  assert.match(page.text, /alice\.controlled@example\.test/);
+  assert.doesNotMatch(page.text, /Not Bob/);
 });
